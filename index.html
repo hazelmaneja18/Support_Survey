@@ -416,6 +416,8 @@
         const FEEDBACK_COLLECTION = "feedback";
         const AGENT_COLLECTION = "agentRoster";
         const SUPPORT_COLLECTION = "supportRoster";
+        const SETTINGS_COLLECTION = "appSettings";
+        const RATING_QUESTIONS_DOC_ID = "ratingQuestions";
     </script>
     <!-- ======================================================= -->
 
@@ -427,12 +429,15 @@
         // (added one at a time, or bulk-loaded via the Excel import).
 
         // ---------------------------------------------------------------
-        // The 5 questions every submission rates 1-5. This exact array is
-        // duplicated in supervisor.html so both files agree on wording and
-        // order - if you change a question here, change it there too, in
-        // the same position.
+        // The 5 questions every submission rates 1-5. These defaults are
+        // used only until the supervisor's live copy (stored in Firestore,
+        // editable from the Supervisor Portal's "❓ Question Key" button)
+        // loads - at which point they're replaced automatically, no code
+        // change or redeploy needed to edit the wording. supervisor.html
+        // reads/writes the exact same Firestore document, so both files
+        // always agree on the current questions.
         // ---------------------------------------------------------------
-        const RATING_QUESTIONS = [
+        let RATING_QUESTIONS = [
             "Was the support offered able to offer a solution to your call?",
             "Were the steps provided clear?",
             "Was the support agent patient with your questions?",
@@ -561,6 +566,23 @@
                 feedbackCache = snap.docs.map(d => d.data());
                 recomputeFormState();
             }, function(err) { console.error('feedback listener error:', err); });
+
+            // Lets a supervisor edit the 5 questions' wording from the
+            // Supervisor Portal without ever touching this file's code.
+            // Only rebuilds the question rows (which would otherwise wipe
+            // out whatever an agent has already typed) if the text has
+            // actually changed from what's currently on screen.
+            db.collection(SETTINGS_COLLECTION).doc(RATING_QUESTIONS_DOC_ID).onSnapshot(function(docSnap) {
+                if (!docSnap.exists) return;
+                const data = docSnap.data();
+                const loaded = [1, 2, 3, 4, 5].map(n => data['q' + n]).filter(v => typeof v === 'string' && v.trim());
+                if (loaded.length !== 5) return;
+                if (JSON.stringify(loaded) === JSON.stringify(RATING_QUESTIONS)) return;
+
+                RATING_QUESTIONS = loaded;
+                buildRatingQuestions();
+                recomputeFormState();
+            }, function(err) { console.error('ratingQuestions settings listener error:', err); });
         }
 
         function loadAgentDropdown() {
