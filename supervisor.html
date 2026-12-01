@@ -483,6 +483,28 @@
             font-size: 12px;
         }
 
+        /* One row per question in a 5-question feedback submission, so
+           "Q1: ... Q2: ... Q3: ..." doesn't run together into a single
+           wall of text anywhere it's displayed. */
+        .comment-breakdown-row {
+            display: flex;
+            gap: 6px;
+            align-items: baseline;
+            margin-bottom: 4px;
+            line-height: 1.4;
+        }
+
+        .comment-breakdown-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .comment-breakdown-row .q-label {
+            flex-shrink: 0;
+            font-weight: 700;
+            color: var(--accent-teal);
+            min-width: 24px;
+        }
+
         /* --- TEAM SUMMARY STATS BAR --- */
         .summary-stats-grid {
             display: grid;
@@ -1087,6 +1109,37 @@
         function formatRatingBreakdown(rb) {
             if (!rb) return '';
             return [1, 2, 3, 4, 5].map(n => `Q${n}: ${rb['q' + n] ?? '-'}`).join(' &nbsp;•&nbsp; ');
+        }
+
+        function escapeHtmlForDisplay(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
+        // Turns a submission's "comments" field into clean HTML. New-style
+        // submissions store it as "Q1: ...\n\nQ2: ...\n\n...Q5: ..." (built
+        // by index.html's buildCombinedComments()) - this splits that back
+        // into one labeled, aligned row per question instead of showing it
+        // as one run-on wall of text. Older submissions made before the
+        // 5-question format existed don't match that shape, so they just
+        // fall back to their original text with line breaks preserved.
+        function formatCommentsHtml(comments) {
+            if (!comments) return '<i style="color: var(--text-muted);">None</i>';
+
+            const parts = comments.split(/\n\n+/).map(p => p.trim()).filter(Boolean);
+            const isQuestionFormat = parts.length > 0 && parts.every(p => /^Q\d+:\s/.test(p));
+
+            if (isQuestionFormat) {
+                return parts.map(p => {
+                    const m = p.match(/^(Q\d+):\s*([\s\S]*)$/);
+                    if (!m) return `<div class="comment-breakdown-row">${escapeHtmlForDisplay(p)}</div>`;
+                    return `<div class="comment-breakdown-row"><span class="q-label">${m[1]}:</span><span>${escapeHtmlForDisplay(m[2])}</span></div>`;
+                }).join('');
+            }
+
+            return escapeHtmlForDisplay(comments).replace(/\n/g, '<br>');
         }
 
         // ---------------------------------------------------------------
@@ -2275,7 +2328,7 @@
                     <td class="nowrap">${item.supportName}</td>
                     <td>${item.team}</td>
                     <td>${item.rating} ⭐</td>
-                    <td>${item.comments || '<i style="color: var(--text-muted);">None</i>'}</td>
+                    <td>${formatCommentsHtml(item.comments)}</td>
                     <td><button class="btn-delete" onclick="deleteSingleFeedback(${JSON.stringify(item.id)})">Delete</button></td>
                 `;
                 detailsBody.appendChild(tr);
@@ -2398,7 +2451,7 @@
                     const breakdownLine = formatRatingBreakdown(item.ratingBreakdown);
                     div.innerHTML = `
                         <div><strong>Agent:</strong> ${item.agentName || 'Anonymous'}</div>
-                        <div style="margin-top: 4px;">"${(item.comments || '').replace(/\n/g, '<br>')}"</div>
+                        <div style="margin-top: 6px;">${formatCommentsHtml(item.comments)}</div>
                         ${breakdownLine ? `<div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">${breakdownLine}</div>` : ''}
                         <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">${item.timestamp || item.dateObj.toLocaleString()}</div>
                     `;
@@ -2449,7 +2502,7 @@
                     const breakdownLine = formatRatingBreakdown(item.ratingBreakdown);
                     div.innerHTML = `
                         <div><strong>Support Name:</strong> ${item.supportName} | <strong>Rating:</strong> ${item.rating} ⭐</div>
-                        <div style="margin-top: 4px;"><strong>Comments:</strong> ${(item.comments || '').replace(/\n/g, '<br>') || 'N/A'}</div>
+                        <div style="margin-top: 6px;">${formatCommentsHtml(item.comments)}</div>
                         ${breakdownLine ? `<div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">${breakdownLine}</div>` : ''}
                         <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">${item.timestamp || item.dateObj.toLocaleString()}</div>
                     `;
