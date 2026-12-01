@@ -2043,7 +2043,17 @@
         // the shape the rest of this dashboard expects (agentName, dateObj, etc).
         function loadFeedbackData() {
             return feedbackCache.map(item => {
-                let dateObj = item.dateISO ? new Date(item.dateISO) : new Date(item.timestamp);
+                // IMPORTANT: a bare "YYYY-MM-DD" string is parsed by
+                // JavaScript as UTC midnight, not local midnight. In any
+                // timezone behind UTC, reading that back out with
+                // getMonth()/getDate() rolls it back to the previous day -
+                // and right at a month boundary, to the previous month.
+                // Appending "T00:00:00" (no "Z") forces it to be parsed as
+                // local midnight instead, so every date-based filter, the
+                // audit log, the comment modals, and the Excel export all
+                // agree with the calendar day the agent actually saw when
+                // they submitted.
+                let dateObj = item.dateISO ? new Date(item.dateISO + 'T00:00:00') : new Date(item.timestamp);
                 if (isNaN(dateObj.getTime())) dateObj = new Date(item.timestamp);
                 return {
                     id: item.id,
@@ -2650,6 +2660,39 @@
             const wb = XLSX.utils.book_new();
             const sheetName = exportTeam === 'ALL' ? 'All Teams' : exportTeam;
             XLSX.utils.book_append_sheet(wb, ws, sheetName);
+
+            // Second sheet: one row per individual submission, so the
+            // Support Name, the score given, and the actual written
+            // feedback for every piece of feedback are all in the export -
+            // not just the per-person averages on the summary sheet above.
+            const detailRows = filtered
+                .slice()
+                .sort((a, b) => b.dateObj - a.dateObj)
+                .map(item => ({
+                    "Date": item.timestamp || item.dateObj.toLocaleString(),
+                    "Support Name": item.supportName,
+                    "Team": item.team,
+                    "Agent Name": item.agentName || 'N/A',
+                    "Score": item.rating,
+                    "Q1": item.ratingBreakdown ? item.ratingBreakdown.q1 : '',
+                    "Q2": item.ratingBreakdown ? item.ratingBreakdown.q2 : '',
+                    "Q3": item.ratingBreakdown ? item.ratingBreakdown.q3 : '',
+                    "Q4": item.ratingBreakdown ? item.ratingBreakdown.q4 : '',
+                    "Q5": item.ratingBreakdown ? item.ratingBreakdown.q5 : '',
+                    "Feedback": item.comments || ''
+                }));
+
+            const detailWs = XLSX.utils.json_to_sheet(detailRows);
+            detailWs['!cols'] = [
+                { wch: 18 }, // Date
+                { wch: 28 }, // Support Name
+                { wch: 10 }, // Team
+                { wch: 28 }, // Agent Name
+                { wch: 8 },  // Score
+                { wch: 5 }, { wch: 5 }, { wch: 5 }, { wch: 5 }, { wch: 5 }, // Q1-Q5
+                { wch: 70 }  // Feedback
+            ];
+            XLSX.utils.book_append_sheet(wb, detailWs, 'Detailed Feedback');
 
             const now = new Date();
             const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
