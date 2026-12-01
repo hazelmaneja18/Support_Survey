@@ -731,6 +731,7 @@
             </div>
 
             <hr style="border: none; border-top: 1px solid var(--card-border); margin: 20px 0 15px 0;">
+            <button class="btn btn-sm" style="width: 100%; margin-bottom: 10px; background: #1d4ed8;" onclick="openQuestionKeyModal()">❓ Question Key</button>
             <div style="display: flex; justify-content: space-between; align-items: center;">
                 <span style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Display Theme</span>
                 <button class="btn btn-sm" onclick="toggleTheme()" id="themeToggleBtn">🌙 Dark Mode</button>
@@ -971,16 +972,15 @@
                     <h3 id="modalTitle" style="color: var(--primary-dark); margin-bottom: 4px;">Feedback & Comments</h3>
                     <p id="modalSubtitle" style="font-size: 12px; color: var(--text-muted); margin-bottom: 0;"></p>
                 </div>
-                <button class="btn-email" id="modalEmailBtn" onclick="emailModalFeedback()">📧 Email Summary</button>
+                <div style="display: flex; gap: 6px; flex-shrink: 0;">
+                    <button class="btn-email" onclick="openQuestionKeyModal()">❓ Question Key</button>
+                    <button class="btn-email" id="modalEmailBtn" onclick="emailModalFeedback()">📧 Email Summary</button>
+                </div>
             </div>
             <div style="display: flex; align-items: center; gap: 6px; margin-top: 10px;">
                 <label style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">To:</label>
                 <input type="email" id="modalEmailToInput" placeholder="No email on file — type one or add it in the Emails tab" style="flex: 1; font-size: 12px;">
             </div>
-            <!-- What Q1-Q5 actually mean, shown once per modal (not
-                 repeated on every comment below) and filled in once from
-                 RATING_QUESTIONS when the page loads. -->
-            <div id="modalQuestionKey" class="question-key-box"></div>
             <hr style="border: none; border-top: 1px solid var(--card-border); margin: 15px 0;">
             <div id="modalCommentsList"></div>
         </div>
@@ -1093,6 +1093,16 @@
         </div>
     </div>
 
+    <div id="questionKeyModal" class="modal-overlay hidden">
+        <div class="modal-card" style="max-width: 620px;">
+            <button class="modal-close" onclick="closeQuestionKeyModal()">✕</button>
+            <h3 style="color: var(--primary-dark); margin-bottom: 4px;">Question Key</h3>
+            <p style="font-size: 11px; color: var(--text-muted); margin-bottom: 15px;">These are the 5 questions agents rate on the survey form. Edit the wording below and click "Save Changes" — the survey form picks up the new wording live, with no redeploy needed.</p>
+            <div id="questionKeyEditList" style="display: flex; flex-direction: column; gap: 12px;"></div>
+            <button class="btn" style="width: 100%; margin-top: 15px;" onclick="saveQuestionKey()">Save Changes</button>
+        </div>
+    </div>
+
     <!-- ===================== EXCEL IMPORT/EXPORT (SheetJS) ===================== -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <!-- ===================== FIREBASE ===================== -->
@@ -1116,6 +1126,8 @@
         const AGENT_COLLECTION = "agentRoster";
         const SUPPORT_COLLECTION = "supportRoster";
         const TL_COLLECTION = "teamLeadsRoster";
+        const SETTINGS_COLLECTION = "appSettings";
+        const RATING_QUESTIONS_DOC_ID = "ratingQuestions";
     </script>
     <!-- ======================================================= -->
 
@@ -1131,12 +1143,14 @@
         const BASE_MONTHLY_CREDITS = 4;
 
         // ---------------------------------------------------------------
-        // The 5 questions every submission rates 1-5 on index.html. This
-        // exact array is duplicated there - if you change a question,
-        // change it in both places, in the same position, so the Qn labels
-        // shown here always match what the agent actually answered.
+        // The 5 questions every submission rates 1-5 on index.html. These
+        // defaults are used only until the live copy loads from Firestore
+        // (appSettings/ratingQuestions) - editable any time from the
+        // "❓ Question Key" button (sidebar, or inside the Feedback
+        // modal), with no code change or redeploy needed. index.html reads
+        // the exact same Firestore document, so both files always agree.
         // ---------------------------------------------------------------
-        const RATING_QUESTIONS = [
+        let RATING_QUESTIONS = [
             "Was the support offered able to offer a solution to your call?",
             "Were the steps provided clear?",
             "Was the support agent patient with your questions?",
@@ -1151,18 +1165,39 @@
             return RATING_QUESTIONS.map((q, i) => `Q${i + 1}: ${q}`).join('\n');
         }
 
-        // Fills the "Question Key" box in the Feedback modal once, since
-        // the 5 questions never change per support person/agent - no need
-        // to rebuild this every time the modal opens.
-        function renderQuestionKeyBox() {
-            const box = document.getElementById('modalQuestionKey');
-            if (!box) return;
-            box.innerHTML = `
-                <div class="question-key-title">Question Key</div>
-                ${RATING_QUESTIONS.map((q, i) => `<div class="question-key-row"><span class="q-label">Q${i + 1}:</span><span>${q}</span></div>`).join('')}
-            `;
+        // Opens the Question Key modal with the 5 questions pre-filled
+        // into editable boxes. Used both for viewing ("what does Q1 mean")
+        // and for actually changing the wording.
+        function openQuestionKeyModal() {
+            const list = document.getElementById('questionKeyEditList');
+            list.innerHTML = RATING_QUESTIONS.map((q, i) => `
+                <div>
+                    <label style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; display: block; margin-bottom: 4px;">Question ${i + 1}</label>
+                    <textarea id="qkEdit${i + 1}" style="width: 100%; min-height: 52px; font-size: 13px; padding: 9px 12px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--input-bg); color: var(--text-main); box-sizing: border-box; resize: vertical;">${q}</textarea>
+                </div>
+            `).join('');
+            document.getElementById('questionKeyModal').classList.remove('hidden');
         }
-        renderQuestionKeyBox();
+
+        function closeQuestionKeyModal() {
+            document.getElementById('questionKeyModal').classList.add('hidden');
+        }
+
+        function saveQuestionKey() {
+            const updated = {};
+            for (let i = 1; i <= 5; i++) {
+                const val = document.getElementById('qkEdit' + i).value.trim();
+                if (!val) return alert(`Question ${i} cannot be empty.`);
+                updated['q' + i] = val;
+            }
+
+            db.collection(SETTINGS_COLLECTION).doc(RATING_QUESTIONS_DOC_ID).set(updated, { merge: true })
+                .then(() => {
+                    alert('Question key updated. The survey form will pick up the new wording automatically.');
+                    closeQuestionKeyModal();
+                })
+                .catch(err => alert('Could not save: ' + err.message));
+        }
 
         // Renders a compact "Q1: 5 • Q2: 4 • ..." line for a submission's
         // per-question breakdown, if it has one. Older submissions made
@@ -1275,6 +1310,17 @@
                 populateFilterOptions();
                 renderDashboard();
             }, err => console.error('feedback listener error:', err));
+
+            // Keeps RATING_QUESTIONS in sync with whatever's been saved
+            // from the Question Key modal (on this device or any other
+            // supervisor's), so the key shown in the modal and in emailed
+            // summaries always reflects the current wording.
+            db.collection(SETTINGS_COLLECTION).doc(RATING_QUESTIONS_DOC_ID).onSnapshot(docSnap => {
+                if (!docSnap.exists) return;
+                const data = docSnap.data();
+                const loaded = [1, 2, 3, 4, 5].map(n => data['q' + n]).filter(v => typeof v === 'string' && v.trim());
+                if (loaded.length === 5) RATING_QUESTIONS = loaded;
+            }, err => console.error('ratingQuestions settings listener error:', err));
         }
 
         function toggleTheme() {
