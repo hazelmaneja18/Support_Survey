@@ -1066,6 +1066,30 @@
         const BASE_MONTHLY_CREDITS = 4;
 
         // ---------------------------------------------------------------
+        // The 5 questions every submission rates 1-5 on index.html. This
+        // exact array is duplicated there - if you change a question,
+        // change it in both places, in the same position, so the Qn labels
+        // shown here always match what the agent actually answered.
+        // ---------------------------------------------------------------
+        const RATING_QUESTIONS = [
+            "Was the support offered able to offer a solution to your call?",
+            "Were the steps provided clear?",
+            "Was the support agent patient with your questions?",
+            "Were the steps provided already in the KB?",
+            "Did you feel comfortable about asking questions about steps you didn't understand?"
+        ];
+
+        // Renders a compact "Q1: 5 • Q2: 4 • ..." line for a submission's
+        // per-question breakdown, if it has one. Older submissions made
+        // before this feature existed won't have a ratingBreakdown field,
+        // so this returns an empty string for them and nothing is shown -
+        // they just display their overall rating as before.
+        function formatRatingBreakdown(rb) {
+            if (!rb) return '';
+            return [1, 2, 3, 4, 5].map(n => `Q${n}: ${rb['q' + n] ?? '-'}`).join(' &nbsp;•&nbsp; ');
+        }
+
+        // ---------------------------------------------------------------
         // No roster data is hardcoded here anymore. Team Leads, Support
         // staff and Agents all live only in Firestore, managed through
         // this page's Add / Edit / Remove controls or the Excel import
@@ -2029,6 +2053,7 @@
                     supportName: item.supportName,
                     team: item.team,
                     rating: item.rating,
+                    ratingBreakdown: item.ratingBreakdown || null,
                     comments: item.comments
                 };
             });
@@ -2360,9 +2385,11 @@
                 withComments.forEach(item => {
                     const div = document.createElement('div');
                     div.className = 'comment-item';
+                    const breakdownLine = formatRatingBreakdown(item.ratingBreakdown);
                     div.innerHTML = `
                         <div><strong>Agent:</strong> ${item.agentName || 'Anonymous'}</div>
-                        <div style="margin-top: 4px;">"${item.comments}"</div>
+                        <div style="margin-top: 4px;">"${(item.comments || '').replace(/\n/g, '<br>')}"</div>
+                        ${breakdownLine ? `<div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">${breakdownLine}</div>` : ''}
                         <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">${item.timestamp || item.dateObj.toLocaleString()}</div>
                     `;
                     list.appendChild(div);
@@ -2409,9 +2436,11 @@
                 filtered.forEach(item => {
                     const div = document.createElement('div');
                     div.className = 'comment-item';
+                    const breakdownLine = formatRatingBreakdown(item.ratingBreakdown);
                     div.innerHTML = `
                         <div><strong>Support Name:</strong> ${item.supportName} | <strong>Rating:</strong> ${item.rating} ⭐</div>
-                        <div style="margin-top: 4px;"><strong>Comments:</strong> ${item.comments || 'N/A'}</div>
+                        <div style="margin-top: 4px;"><strong>Comments:</strong> ${(item.comments || '').replace(/\n/g, '<br>') || 'N/A'}</div>
+                        ${breakdownLine ? `<div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">${breakdownLine}</div>` : ''}
                         <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">${item.timestamp || item.dateObj.toLocaleString()}</div>
                     `;
                     list.appendChild(div);
@@ -2518,7 +2547,10 @@
                     body += `(No submissions recorded)\n`;
                 } else {
                     data.allSubmissions.forEach((item, i) => {
-                        body += `\n${i + 1}. Rating: ${item.rating} / 5  |  Date: ${item.timestamp || ''}\n`;
+                        const rb = item.ratingBreakdown
+                            ? ' (' + [1,2,3,4,5].map(n => `Q${n}:${item.ratingBreakdown['q'+n] ?? '-'}`).join(', ') + ')'
+                            : '';
+                        body += `\n${i + 1}. Rating: ${item.rating} / 5${rb}  |  Date: ${item.timestamp || ''}\n`;
                         body += `   Comment: ${item.comments ? `"${item.comments}"` : '(No written comment)'}\n`;
                     });
                 }
@@ -2541,7 +2573,10 @@
                 body += `SUBMISSION DETAILS\n`;
                 body += `----------------------------------------\n`;
                 data.entries.forEach((item, i) => {
-                    body += `\n${i + 1}. Support: ${item.supportName}  |  Rating: ${item.rating} / 5  |  Date: ${item.timestamp || ''}\n`;
+                    const rb = item.ratingBreakdown
+                        ? ' (' + [1,2,3,4,5].map(n => `Q${n}:${item.ratingBreakdown['q'+n] ?? '-'}`).join(', ') + ')'
+                        : '';
+                    body += `\n${i + 1}. Support: ${item.supportName}  |  Rating: ${item.rating} / 5${rb}  |  Date: ${item.timestamp || ''}\n`;
                     body += `   Comment: ${item.comments ? `"${item.comments}"` : '(No written comment)'}\n`;
                 });
             }
