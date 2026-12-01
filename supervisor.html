@@ -505,6 +505,45 @@
             min-width: 24px;
         }
 
+        /* The "what does Q1-Q5 mean" legend shown once at the top of the
+           Feedback modal, built once from RATING_QUESTIONS. */
+        .question-key-box {
+            background: var(--accent-teal-light);
+            border: 1px solid var(--accent-teal);
+            border-radius: 8px;
+            padding: 10px 12px;
+            margin-top: 12px;
+            font-size: 11px;
+        }
+
+        .question-key-title {
+            font-weight: 700;
+            color: #0f766e;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            font-size: 10px;
+            letter-spacing: 0.5px;
+        }
+
+        .question-key-row {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 3px;
+            line-height: 1.3;
+            color: #0f766e;
+        }
+
+        .question-key-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .question-key-row .q-label {
+            color: #0f766e;
+            flex-shrink: 0;
+            font-weight: 700;
+            min-width: 24px;
+        }
+
         /* --- TEAM SUMMARY STATS BAR --- */
         .summary-stats-grid {
             display: grid;
@@ -938,6 +977,10 @@
                 <label style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">To:</label>
                 <input type="email" id="modalEmailToInput" placeholder="No email on file — type one or add it in the Emails tab" style="flex: 1; font-size: 12px;">
             </div>
+            <!-- What Q1-Q5 actually mean, shown once per modal (not
+                 repeated on every comment below) and filled in once from
+                 RATING_QUESTIONS when the page loads. -->
+            <div id="modalQuestionKey" class="question-key-box"></div>
             <hr style="border: none; border-top: 1px solid var(--card-border); margin: 15px 0;">
             <div id="modalCommentsList"></div>
         </div>
@@ -1100,6 +1143,26 @@
             "Were the steps provided already in the KB?",
             "Did you feel comfortable about asking questions about steps you didn't understand?"
         ];
+
+        // Plain-text version of the same key, for the emailed summary -
+        // so whoever receives the email also knows what Q1-Q5 mean, not
+        // just whoever is looking at this page.
+        function buildQuestionKeyText() {
+            return RATING_QUESTIONS.map((q, i) => `Q${i + 1}: ${q}`).join('\n');
+        }
+
+        // Fills the "Question Key" box in the Feedback modal once, since
+        // the 5 questions never change per support person/agent - no need
+        // to rebuild this every time the modal opens.
+        function renderQuestionKeyBox() {
+            const box = document.getElementById('modalQuestionKey');
+            if (!box) return;
+            box.innerHTML = `
+                <div class="question-key-title">Question Key</div>
+                ${RATING_QUESTIONS.map((q, i) => `<div class="question-key-row"><span class="q-label">Q${i + 1}:</span><span>${q}</span></div>`).join('')}
+            `;
+        }
+        renderQuestionKeyBox();
 
         // Renders a compact "Q1: 5 • Q2: 4 • ..." line for a submission's
         // per-question breakdown, if it has one. Older submissions made
@@ -2594,6 +2657,10 @@
                 body = `Hi ${data.name},\n\n`;
                 body += `Please find below the performance feedback summary for ${data.name} (${data.team} Support), covering ${periodLabel} - ${data.totalSubmissions} submission(s) from agents in this period.\n\n`;
 
+                body += `QUESTION KEY\n`;
+                body += `----------------------------------------\n`;
+                body += `${buildQuestionKeyText()}\n\n`;
+
                 body += `OVERALL SNAPSHOT\n`;
                 body += `----------------------------------------\n`;
                 body += `Average Rating: ${avgText}\n`;
@@ -2626,6 +2693,10 @@
 
                 body = `Hi ${data.name},\n\n`;
                 body += `Please find below your survey submission history, covering ${periodLabel} - ${data.totalSubmissions} submission(s) in this period.\n\n`;
+
+                body += `QUESTION KEY\n`;
+                body += `----------------------------------------\n`;
+                body += `${buildQuestionKeyText()}\n\n`;
 
                 body += `OVERALL SNAPSHOT\n`;
                 body += `----------------------------------------\n`;
