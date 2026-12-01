@@ -272,32 +272,33 @@
             height: 65px;
         }
 
-        .insights-panel {
-            background: var(--accent-teal-light);
-            border: 1px solid var(--accent-teal);
-            border-radius: 8px;
-            padding: 14px 16px;
-            margin-bottom: 18px;
+        .block-reasons-box {
+            background-color: #fef9c3;
+            border: 1px solid #fde047;
+            border-radius: 6px;
+            padding: 12px 14px;
+            margin-bottom: 14px;
         }
 
-        .insights-panel-title {
-            font-size: 13px;
-            font-weight: 700;
-            color: #0f766e;
-            margin-bottom: 8px;
-        }
-
-        .insight-comment-item {
-            background: var(--input-bg);
-            border: 1px solid var(--card-border);
-            border-left: 3px solid var(--accent-teal);
-            padding: 8px 10px;
-            margin-bottom: 8px;
-            border-radius: 0 6px 6px 0;
+        .block-reasons-title {
             font-size: 12px;
+            font-weight: 700;
+            color: #a16207;
+            margin-bottom: 6px;
         }
 
-        .insight-comment-item:last-child {
+        .block-reasons-list {
+            margin: 0;
+            padding-left: 18px;
+            font-size: 12px;
+            color: #a16207;
+        }
+
+        .block-reasons-list li {
+            margin-bottom: 3px;
+        }
+
+        .block-reasons-list li:last-child {
             margin-bottom: 0;
         }
     </style>
@@ -381,13 +382,12 @@
                 <div id="ratingQuestionsContainer"></div>
             </div>
 
-            <!-- SUPPORT INSIGHTS PANEL: appears once a support person is picked
-                 and all 5 questions are rated. Shows that support person's
-                 overall average plus their past written feedback, with no
-                 agent names attached, so it stays anonymous. -->
-            <div id="supportInsightsPanel" class="insights-panel hidden">
-                <div class="insights-panel-title" id="supportInsightsAvg"></div>
-                <div id="supportInsightsList"></div>
+            <!-- Lists exactly what's still missing whenever the Submit
+                 button is disabled, so it's never just a grey button with
+                 no explanation. Hidden entirely once everything is ready. -->
+            <div id="submitBlockReasons" class="block-reasons-box hidden">
+                <div class="block-reasons-title">Before you can submit:</div>
+                <ul class="block-reasons-list" id="submitBlockReasonsList"></ul>
             </div>
 
             <button type="submit" id="submitBtn" class="btn-submit" disabled>SUBMIT FEEDBACK</button>
@@ -507,7 +507,7 @@
         }
 
         function handleRatingNotesInput(questionNumber) {
-            checkAllQuestionNotes();
+            recomputeFormState();
         }
 
         // Builds one combined "comments" string (Q1: ... / Q2: ... / etc.)
@@ -549,7 +549,7 @@
             db.collection(AGENT_COLLECTION).onSnapshot(function(snap) {
                 agentsCache = snap.docs.map(d => d.data());
                 loadAgentDropdown();
-                checkAgentCredits();
+                recomputeFormState();
             }, function(err) { console.error('agentRoster listener error:', err); });
 
             db.collection(SUPPORT_COLLECTION).onSnapshot(function(snap) {
@@ -559,9 +559,7 @@
 
             db.collection(FEEDBACK_COLLECTION).onSnapshot(function(snap) {
                 feedbackCache = snap.docs.map(d => d.data());
-                checkAgentCredits();
-                checkSupportLimit();
-                refreshSupportInsights();
+                recomputeFormState();
             }, function(err) { console.error('feedback listener error:', err); });
         }
 
@@ -663,8 +661,7 @@
                 customInput.required = false;
             }
 
-            checkAgentCredits();
-            checkSupportLimit();
+            recomputeFormState();
         }
 
         function handleSupportChange() {
@@ -680,73 +677,11 @@
                 customInput.required = false;
             }
 
-            checkSupportLimit();
-            refreshSupportInsights();
+            recomputeFormState();
         }
 
         function handleRatingQuestionChange() {
-            updateSubmitButtonState();
-            refreshSupportInsights();
-        }
-
-        // Shows, once a support person is selected AND all 5 questions are
-        // rated, that support person's overall average rating plus their
-        // past written feedback - with no agent name attached to any of it,
-        // so whoever submitted that earlier feedback stays anonymous to the
-        // agent filling out this form now.
-        function refreshSupportInsights() {
-            const panel = document.getElementById('supportInsightsPanel');
-            const supportName = getSelectedSupportName();
-
-            if (!supportName || !allRatingsAnswered()) {
-                panel.classList.add('hidden');
-                return;
-            }
-
-            renderSupportInsights(supportName);
-        }
-
-        function escapeHtml(str) {
-            return String(str || '')
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;');
-        }
-
-        function renderSupportInsights(supportName) {
-            const panel = document.getElementById('supportInsightsPanel');
-            const avgEl = document.getElementById('supportInsightsAvg');
-            const listEl = document.getElementById('supportInsightsList');
-
-            const entries = feedbackCache.filter(f => (f.supportName || '').toLowerCase() === supportName.toLowerCase());
-
-            if (entries.length === 0) {
-                avgEl.textContent = `No ratings yet for ${supportName} - you'll be the first!`;
-                listEl.innerHTML = '';
-                panel.classList.remove('hidden');
-                return;
-            }
-
-            const avg = entries.reduce((sum, e) => sum + parseFloat(e.rating || 0), 0) / entries.length;
-            avgEl.textContent = `${supportName}'s overall average rating: ${avg.toFixed(2)} / 5.0 (${entries.length} total submission${entries.length === 1 ? '' : 's'})`;
-
-            const withComments = entries.filter(e => e.comments);
-            if (withComments.length === 0) {
-                listEl.innerHTML = `<p style="font-size: 12px; color: var(--text-muted); margin: 0;">No written feedback yet for this support person.</p>`;
-            } else {
-                listEl.innerHTML = withComments
-                    .slice()
-                    .sort((a, b) => (b.dateISO || '').localeCompare(a.dateISO || ''))
-                    .slice(0, 10)
-                    .map(e => `
-                        <div class="insight-comment-item">
-                            <div>"${escapeHtml(e.comments).replace(/\n/g, '<br>')}"</div>
-                            <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">${e.rating ? '⭐ ' + parseFloat(e.rating).toFixed(1) + ' &nbsp;•&nbsp; ' : ''}${escapeHtml(e.timestamp || '')}</div>
-                        </div>
-                    `).join('');
-            }
-
-            panel.classList.remove('hidden');
+            recomputeFormState();
         }
 
         // Credits reset every calendar month: only submissions made in the
@@ -780,6 +715,77 @@
 
         function updateSubmitButtonState() {
             document.getElementById('submitBtn').disabled = creditsExhausted || supportLimitReached || questionNotesMissing || !allRatingsAnswered();
+        }
+
+        // Recomputes every condition that gates the Submit button, in a
+        // fixed order, and lets the final one (checkAllQuestionNotes) be
+        // the call that actually sets submitBtn.disabled. Having a single
+        // entry point like this - called from every place the form can
+        // change (agent/support selection, each rating, each feedback box,
+        // and every live Firestore update) - means the button's state can
+        // never go stale because one of several separate updater functions
+        // didn't get called in the right order.
+        function recomputeFormState() {
+            checkAgentCredits();
+            checkSupportLimit();
+            checkAllQuestionNotes();
+            renderSubmitBlockReasons();
+        }
+
+        // Builds the plain-English list of everything still standing
+        // between the agent and a working Submit button, in the order
+        // they'd naturally fill out the form.
+        function getSubmitBlockReasons() {
+            const reasons = [];
+
+            const agentName = getSelectedAgentName();
+            const supportName = getSelectedSupportName();
+
+            if (!agentName) {
+                reasons.push('Select your agent name.');
+            } else if (creditsExhausted) {
+                reasons.push("You've used all 4 feedback credits for this month - new credits unlock next month.");
+            }
+
+            if (!supportName) {
+                reasons.push('Select the support person who assisted you.');
+            } else if (agentName && supportLimitReached) {
+                reasons.push(`You've already rated ${supportName} ${MAX_SUBMISSIONS_PER_SUPPORT} times this month - choose a different support person, or try again next month.`);
+            }
+
+            const ratingValues = getRatingQuestionValues();
+            const unrated = [];
+            ratingValues.forEach((v, i) => { if (v === null) unrated.push(i + 1); });
+            if (unrated.length) {
+                reasons.push(`Rate question${unrated.length > 1 ? 's' : ''} ${unrated.join(', ')} (1-5 stars).`);
+            }
+
+            const tooShort = [];
+            RATING_QUESTIONS.forEach((_, i) => {
+                const n = i + 1;
+                const field = document.getElementById('ratingQ' + n + 'Notes');
+                if (countWords(field.value) < MIN_NOTES_WORDS_PER_QUESTION) tooShort.push(n);
+            });
+            if (tooShort.length) {
+                reasons.push(`Add at least ${MIN_NOTES_WORDS_PER_QUESTION} words of feedback for question${tooShort.length > 1 ? 's' : ''} ${tooShort.join(', ')}.`);
+            }
+
+            return reasons;
+        }
+
+        function renderSubmitBlockReasons() {
+            const box = document.getElementById('submitBlockReasons');
+            const list = document.getElementById('submitBlockReasonsList');
+            const reasons = getSubmitBlockReasons();
+
+            if (reasons.length === 0) {
+                box.classList.add('hidden');
+                list.innerHTML = '';
+                return;
+            }
+
+            list.innerHTML = reasons.map(r => `<li>${r}</li>`).join('');
+            box.classList.remove('hidden');
         }
 
         function countWords(text) {
@@ -887,20 +893,15 @@
             updateSubmitButtonState();
         }
 
-        document.getElementById('customAgentInput').addEventListener('input', function() {
-            checkAgentCredits();
-            checkSupportLimit();
-        });
+        document.getElementById('customAgentInput').addEventListener('input', recomputeFormState);
 
-        document.getElementById('customSupportInput').addEventListener('input', function() {
-            checkSupportLimit();
-            refreshSupportInsights();
-        });
+        document.getElementById('customSupportInput').addEventListener('input', recomputeFormState);
 
-        // Set the initial state of the per-question feedback hints/submit
-        // button on page load. (Live validation as the agent types is
-        // already wired up via each textarea's oninput="handleRatingNotesInput(...)".)
-        checkAllQuestionNotes();
+        // Set the initial state of everything that gates the Submit button
+        // on page load. (Live validation as the agent types/selects is
+        // already wired up via each field's own onchange/oninput handler,
+        // which all funnel through recomputeFormState().)
+        recomputeFormState();
 
         document.getElementById('ratingForm').addEventListener('submit', function(e) {
             e.preventDefault();
@@ -1026,10 +1027,7 @@
                     document.getElementById('customAgentContainer').classList.add('hidden');
                     document.getElementById('customSupportContainer').classList.add('hidden');
                     document.getElementById('supportLimitNotice').classList.add('hidden');
-                    document.getElementById('supportInsightsPanel').classList.add('hidden');
-                    checkAgentCredits();
-                    checkSupportLimit();
-                    checkAllQuestionNotes();
+                    recomputeFormState();
                 })
                 .catch((err) => {
                     console.error('Error saving feedback:', err);
