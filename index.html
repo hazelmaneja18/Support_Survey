@@ -964,7 +964,13 @@
             }
 
             const now = new Date();
-            const dateISO = now.toISOString().split('T')[0];
+            // Built from the laptop's own local date (getFullYear/getMonth/
+            // getDate), never from toISOString() - that method always
+            // converts to UTC first, which can silently shift the stored
+            // calendar day (and, right at a month boundary, the month)
+            // away from what the agent's clock and the displayed
+            // timestamp actually say.
+            const dateISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
             const yearStr = String(now.getFullYear());
 
             const tempDate = new Date(now.valueOf());
@@ -984,7 +990,7 @@
             // filter/export/credit calculation in supervisor.html working
             // unchanged, since they all just read "rating" as before.
             const ratingValues = getRatingQuestionValues();
-            const avgRating = Math.round((ratingValues.reduce((a, b) => a + b, 0) / ratingValues.length) * 100) / 100;
+            const avgRating = ratingValues.reduce((a, b) => a + b, 0) / ratingValues.length;
             const ratingBreakdown = {
                 q1: ratingValues[0],
                 q2: ratingValues[1],
