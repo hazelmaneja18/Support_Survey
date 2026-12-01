@@ -248,6 +248,58 @@
             color: #b91c1c;
             border: 1px solid #fca5a5;
         }
+
+        .rating-question-row {
+            margin-bottom: 18px;
+            padding: 14px;
+            border: 1px solid var(--input-border);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.5);
+        }
+
+        .rating-question-row label {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 6px;
+        }
+
+        .rating-question-row select {
+            margin-bottom: 10px;
+        }
+
+        .rating-question-row textarea {
+            height: 65px;
+        }
+
+        .insights-panel {
+            background: var(--accent-teal-light);
+            border: 1px solid var(--accent-teal);
+            border-radius: 8px;
+            padding: 14px 16px;
+            margin-bottom: 18px;
+        }
+
+        .insights-panel-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #0f766e;
+            margin-bottom: 8px;
+        }
+
+        .insight-comment-item {
+            background: var(--input-bg);
+            border: 1px solid var(--card-border);
+            border-left: 3px solid var(--accent-teal);
+            padding: 8px 10px;
+            margin-bottom: 8px;
+            border-radius: 0 6px 6px 0;
+            font-size: 12px;
+        }
+
+        .insight-comment-item:last-child {
+            margin-bottom: 0;
+        }
     </style>
 </head>
 <body>
@@ -321,24 +373,21 @@
                 <p id="supportLimitNotice" class="hidden" style="font-size: 12px; margin-top: 8px; padding: 8px 10px; border-radius: 6px;"></p>
             </div>
 
+            <!-- RATING QUESTIONS SECTION (built dynamically from RATING_QUESTIONS) -->
             <div class="form-group">
-                <label for="rating">Rating (1 - 5 Stars):</label>
-                <select id="rating" required>
-                    <option value="">-- Select Rating --</option>
-                    <option value="5">5 ★★★★★ - Excellent Assistance</option>
-                    <option value="4">4 ★★★★☆ - Good Support</option>
-                    <option value="3">3 ★★★☆☆ - Average</option>
-                    <option value="2">2 ★★☆☆☆ - Needs Improvement</option>
-                    <option value="1">1 ★☆☆☆☆ - Poor</option>
-                </select>
+                <label style="display: block; margin-bottom: 4px;">
+                    <span>Please rate each of the following<span class="required-mark">*</span></span>
+                </label>
+                <div id="ratingQuestionsContainer"></div>
             </div>
 
-            <div class="form-group">
-                <label for="notes">
-                    <span>Notes &amp; Constructive Feedback:<span class="required-mark">*</span></span>
-                </label>
-                <textarea id="notes" required placeholder="Provide additional details regarding the assistance received... (minimum 20 words)"></textarea>
-                <p id="notesHint" class="notes-hint">Please provide at least 20 words of feedback (0 / 20 words so far).</p>
+            <!-- SUPPORT INSIGHTS PANEL: appears once a support person is picked
+                 and all 5 questions are rated. Shows that support person's
+                 overall average plus their past written feedback, with no
+                 agent names attached, so it stays anonymous. -->
+            <div id="supportInsightsPanel" class="insights-panel hidden">
+                <div class="insights-panel-title" id="supportInsightsAvg"></div>
+                <div id="supportInsightsList"></div>
             </div>
 
             <button type="submit" id="submitBtn" class="btn-submit" disabled>SUBMIT FEEDBACK</button>
@@ -378,6 +427,111 @@
         // (added one at a time, or bulk-loaded via the Excel import).
 
         // ---------------------------------------------------------------
+        // The 5 questions every submission rates 1-5. This exact array is
+        // duplicated in supervisor.html so both files agree on wording and
+        // order - if you change a question here, change it there too, in
+        // the same position.
+        // ---------------------------------------------------------------
+        const RATING_QUESTIONS = [
+            "Was the support offered able to offer a solution to your call?",
+            "Were the steps provided clear?",
+            "Was the support agent patient with your questions?",
+            "Were the steps provided already in the KB?",
+            "Did you feel comfortable about asking questions about steps you didn't understand?"
+        ];
+
+        // Each question now needs its own short written feedback too, not
+        // just a 1-5 rating - at least this many words before it counts as
+        // answered.
+        const MIN_NOTES_WORDS_PER_QUESTION = 10;
+
+        function buildRatingQuestions() {
+            const container = document.getElementById('ratingQuestionsContainer');
+            container.innerHTML = RATING_QUESTIONS.map((q, i) => `
+                <div class="rating-question-row">
+                    <label for="ratingQ${i + 1}">${i + 1}) ${q}</label>
+                    <select id="ratingQ${i + 1}" required onchange="handleRatingQuestionChange()">
+                        <option value="">-- Select Rating --</option>
+                        <option value="5">★★★★★ (5 - Excellent)</option>
+                        <option value="4">★★★★☆ (4 - Good)</option>
+                        <option value="3">★★★☆☆ (3 - Average)</option>
+                        <option value="2">★★☆☆☆ (2 - Needs Improvement)</option>
+                        <option value="1">★☆☆☆☆ (1 - Poor)</option>
+                    </select>
+                    <textarea id="ratingQ${i + 1}Notes" required placeholder="Share your feedback for this question... (minimum ${MIN_NOTES_WORDS_PER_QUESTION} words)" oninput="handleRatingNotesInput(${i + 1})"></textarea>
+                    <p id="ratingQ${i + 1}NotesHint" class="notes-hint">Please provide at least ${MIN_NOTES_WORDS_PER_QUESTION} words of feedback (0 / ${MIN_NOTES_WORDS_PER_QUESTION} words so far).</p>
+                </div>
+            `).join('');
+        }
+        buildRatingQuestions();
+
+        function getRatingQuestionValues() {
+            return RATING_QUESTIONS.map((_, i) => {
+                const v = document.getElementById('ratingQ' + (i + 1)).value;
+                return v ? parseInt(v, 10) : null;
+            });
+        }
+
+        function allRatingsAnswered() {
+            return getRatingQuestionValues().every(v => v !== null);
+        }
+
+        // True only once every one of the 5 per-question feedback boxes has
+        // at least MIN_NOTES_WORDS_PER_QUESTION words.
+        let questionNotesMissing = true;
+
+        function checkAllQuestionNotes() {
+            let allGood = true;
+
+            RATING_QUESTIONS.forEach((_, i) => {
+                const n = i + 1;
+                const field = document.getElementById('ratingQ' + n + 'Notes');
+                const hint = document.getElementById('ratingQ' + n + 'NotesHint');
+                const wordCount = countWords(field.value);
+                const hasEnoughWords = wordCount >= MIN_NOTES_WORDS_PER_QUESTION;
+
+                if (!hasEnoughWords) allGood = false;
+
+                field.classList.remove('notes-missing');
+                hint.classList.remove('notes-hint-warning');
+
+                if (hasEnoughWords) {
+                    hint.textContent = `Thanks for sharing your feedback! (${wordCount} words)`;
+                } else {
+                    hint.textContent = `Please provide at least ${MIN_NOTES_WORDS_PER_QUESTION} words of feedback (${wordCount} / ${MIN_NOTES_WORDS_PER_QUESTION} words so far).`;
+                }
+            });
+
+            questionNotesMissing = !allGood;
+            updateSubmitButtonState();
+        }
+
+        function handleRatingNotesInput(questionNumber) {
+            checkAllQuestionNotes();
+        }
+
+        // Builds one combined "comments" string (Q1: ... / Q2: ... / etc.)
+        // from the 5 per-question feedback boxes, so every existing piece
+        // of code in supervisor.html that reads a submission's "comments"
+        // field as one block of text (the comment modals, the emailed
+        // summaries) keeps working unchanged. The individual answers are
+        // also kept separately as commentsBreakdown for anyone who wants
+        // them one at a time later.
+        function buildCombinedComments() {
+            const breakdown = {};
+            let combined = '';
+
+            RATING_QUESTIONS.forEach((_, i) => {
+                const n = i + 1;
+                const text = document.getElementById('ratingQ' + n + 'Notes').value.trim();
+                breakdown['q' + n] = text;
+                combined += `Q${n}: ${text}\n\n`;
+            });
+
+            return { combined: combined.trim(), breakdown };
+        }
+
+        // ---------------------------------------------------------------
         // Live, in-memory mirrors of the Firestore collections. These are
         // kept up to date automatically by onSnapshot() listeners below, so
         // the rest of the app's logic can read them exactly like it used to
@@ -407,6 +561,7 @@
                 feedbackCache = snap.docs.map(d => d.data());
                 checkAgentCredits();
                 checkSupportLimit();
+                refreshSupportInsights();
             }, function(err) { console.error('feedback listener error:', err); });
         }
 
@@ -526,6 +681,72 @@
             }
 
             checkSupportLimit();
+            refreshSupportInsights();
+        }
+
+        function handleRatingQuestionChange() {
+            updateSubmitButtonState();
+            refreshSupportInsights();
+        }
+
+        // Shows, once a support person is selected AND all 5 questions are
+        // rated, that support person's overall average rating plus their
+        // past written feedback - with no agent name attached to any of it,
+        // so whoever submitted that earlier feedback stays anonymous to the
+        // agent filling out this form now.
+        function refreshSupportInsights() {
+            const panel = document.getElementById('supportInsightsPanel');
+            const supportName = getSelectedSupportName();
+
+            if (!supportName || !allRatingsAnswered()) {
+                panel.classList.add('hidden');
+                return;
+            }
+
+            renderSupportInsights(supportName);
+        }
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
+        function renderSupportInsights(supportName) {
+            const panel = document.getElementById('supportInsightsPanel');
+            const avgEl = document.getElementById('supportInsightsAvg');
+            const listEl = document.getElementById('supportInsightsList');
+
+            const entries = feedbackCache.filter(f => (f.supportName || '').toLowerCase() === supportName.toLowerCase());
+
+            if (entries.length === 0) {
+                avgEl.textContent = `No ratings yet for ${supportName} - you'll be the first!`;
+                listEl.innerHTML = '';
+                panel.classList.remove('hidden');
+                return;
+            }
+
+            const avg = entries.reduce((sum, e) => sum + parseFloat(e.rating || 0), 0) / entries.length;
+            avgEl.textContent = `${supportName}'s overall average rating: ${avg.toFixed(2)} / 5.0 (${entries.length} total submission${entries.length === 1 ? '' : 's'})`;
+
+            const withComments = entries.filter(e => e.comments);
+            if (withComments.length === 0) {
+                listEl.innerHTML = `<p style="font-size: 12px; color: var(--text-muted); margin: 0;">No written feedback yet for this support person.</p>`;
+            } else {
+                listEl.innerHTML = withComments
+                    .slice()
+                    .sort((a, b) => (b.dateISO || '').localeCompare(a.dateISO || ''))
+                    .slice(0, 10)
+                    .map(e => `
+                        <div class="insight-comment-item">
+                            <div>"${escapeHtml(e.comments).replace(/\n/g, '<br>')}"</div>
+                            <div style="font-size: 10px; color: var(--text-muted); margin-top: 4px;">${e.rating ? '⭐ ' + parseFloat(e.rating).toFixed(1) + ' &nbsp;•&nbsp; ' : ''}${escapeHtml(e.timestamp || '')}</div>
+                        </div>
+                    `).join('');
+            }
+
+            panel.classList.remove('hidden');
         }
 
         // Credits reset every calendar month: only submissions made in the
@@ -557,40 +778,14 @@
         let creditsExhausted = false;
         let supportLimitReached = false;
 
-        // Feedback notes must contain at least MIN_NOTES_WORDS words before
-        // the submit button is enabled. Starts true because the field
-        // starts empty.
-        const MIN_NOTES_WORDS = 20;
-        let notesMissing = true;
-
         function updateSubmitButtonState() {
-            document.getElementById('submitBtn').disabled = creditsExhausted || supportLimitReached || notesMissing;
+            document.getElementById('submitBtn').disabled = creditsExhausted || supportLimitReached || questionNotesMissing || !allRatingsAnswered();
         }
 
         function countWords(text) {
             const trimmed = text.trim();
             if (!trimmed) return 0;
             return trimmed.split(/\s+/).length;
-        }
-
-        function checkNotesProvided() {
-            const notesField = document.getElementById('notes');
-            const hint = document.getElementById('notesHint');
-            const wordCount = countWords(notesField.value);
-            const hasEnoughWords = wordCount >= MIN_NOTES_WORDS;
-
-            notesMissing = !hasEnoughWords;
-
-            notesField.classList.remove('notes-missing');
-            hint.classList.remove('notes-hint-warning');
-
-            if (hasEnoughWords) {
-                hint.textContent = `Thanks for sharing your feedback! (${wordCount} words)`;
-            } else {
-                hint.textContent = `Please provide at least ${MIN_NOTES_WORDS} words of feedback (${wordCount} / ${MIN_NOTES_WORDS} words so far).`;
-            }
-
-            updateSubmitButtonState();
         }
 
         function getSelectedAgentName() {
@@ -697,28 +892,44 @@
             checkSupportLimit();
         });
 
-        document.getElementById('customSupportInput').addEventListener('input', checkSupportLimit);
+        document.getElementById('customSupportInput').addEventListener('input', function() {
+            checkSupportLimit();
+            refreshSupportInsights();
+        });
 
-        // Live-validate the notes/feedback field as the agent types.
-        document.getElementById('notes').addEventListener('input', checkNotesProvided);
-
-        // Set the initial state of the notes hint/submit button on page load.
-        checkNotesProvided();
+        // Set the initial state of the per-question feedback hints/submit
+        // button on page load. (Live validation as the agent types is
+        // already wired up via each textarea's oninput="handleRatingNotesInput(...)".)
+        checkAllQuestionNotes();
 
         document.getElementById('ratingForm').addEventListener('submit', function(e) {
             e.preventDefault();
 
             // Extra safety net in case the button state ever gets out of sync -
-            // block submission if the feedback notes don't meet the minimum
-            // word count.
-            const notesField = document.getElementById('notes');
-            const notesWordCount = countWords(notesField.value);
-            if (notesWordCount < MIN_NOTES_WORDS) {
-                checkNotesProvided();
-                notesField.classList.add('notes-missing');
-                document.getElementById('notesHint').classList.add('notes-hint-warning');
-                document.getElementById('notesHint').textContent = `Feedback must be at least ${MIN_NOTES_WORDS} words (${notesWordCount} / ${MIN_NOTES_WORDS} words so far).`;
-                notesField.focus();
+            // block submission if any of the 5 rating questions weren't answered.
+            if (!allRatingsAnswered()) {
+                alert('Please rate all 5 questions before submitting.');
+                return;
+            }
+
+            // Extra safety net in case the button state ever gets out of sync -
+            // block submission if any of the 5 per-question feedback boxes
+            // don't meet the minimum word count.
+            let firstInvalidField = null;
+            RATING_QUESTIONS.forEach((_, i) => {
+                const n = i + 1;
+                const field = document.getElementById('ratingQ' + n + 'Notes');
+                const wordCount = countWords(field.value);
+                if (wordCount < MIN_NOTES_WORDS_PER_QUESTION) {
+                    field.classList.add('notes-missing');
+                    document.getElementById('ratingQ' + n + 'NotesHint').classList.add('notes-hint-warning');
+                    document.getElementById('ratingQ' + n + 'NotesHint').textContent = `Feedback must be at least ${MIN_NOTES_WORDS_PER_QUESTION} words (${wordCount} / ${MIN_NOTES_WORDS_PER_QUESTION} words so far).`;
+                    if (!firstInvalidField) firstInvalidField = field;
+                }
+            });
+            if (firstInvalidField) {
+                checkAllQuestionNotes();
+                firstInvalidField.focus();
                 return;
             }
 
@@ -767,6 +978,26 @@
 
             const formattedDate = `${now.getMonth()+1}/${now.getDate()}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
+            // The 5 individual answers, plus their average as the single
+            // overall "rating" field - this keeps every existing average/
+            // filter/export/credit calculation in supervisor.html working
+            // unchanged, since they all just read "rating" as before.
+            const ratingValues = getRatingQuestionValues();
+            const avgRating = Math.round((ratingValues.reduce((a, b) => a + b, 0) / ratingValues.length) * 100) / 100;
+            const ratingBreakdown = {
+                q1: ratingValues[0],
+                q2: ratingValues[1],
+                q3: ratingValues[2],
+                q4: ratingValues[3],
+                q5: ratingValues[4]
+            };
+
+            // The 5 per-question feedback boxes, combined into one
+            // "comments" block (so every existing comment modal / emailed
+            // summary in supervisor.html keeps working unchanged) and also
+            // kept separately as commentsBreakdown for per-question access.
+            const { combined: combinedComments, breakdown: commentsBreakdown } = buildCombinedComments();
+
             const newEntry = {
                 id: Date.now(),
                 timestamp: formattedDate,
@@ -777,8 +1008,10 @@
                 caseNumber: "N/A",
                 supportName: selectedSupport,
                 team: supportTeam,
-                rating: parseInt(document.getElementById('rating').value),
-                comments: document.getElementById('notes').value.trim()
+                rating: avgRating,
+                ratingBreakdown: ratingBreakdown,
+                comments: combinedComments,
+                commentsBreakdown: commentsBreakdown
             };
 
             const submitBtn = document.getElementById('submitBtn');
@@ -793,9 +1026,10 @@
                     document.getElementById('customAgentContainer').classList.add('hidden');
                     document.getElementById('customSupportContainer').classList.add('hidden');
                     document.getElementById('supportLimitNotice').classList.add('hidden');
+                    document.getElementById('supportInsightsPanel').classList.add('hidden');
                     checkAgentCredits();
                     checkSupportLimit();
-                    checkNotesProvided();
+                    checkAllQuestionNotes();
                 })
                 .catch((err) => {
                     console.error('Error saving feedback:', err);
@@ -803,7 +1037,7 @@
                 })
                 .finally(() => {
                     submitBtn.textContent = originalBtnText;
-                    submitBtn.disabled = creditsExhausted || supportLimitReached || notesMissing;
+                    submitBtn.disabled = creditsExhausted || supportLimitReached || questionNotesMissing || !allRatingsAnswered();
                 });
         });
 
